@@ -1,0 +1,18 @@
+{
+  "build": {
+    "32d0af3ccb7bc08660c96dca80a494d9.framework.js": {
+      "sha256": "3ada9c0f6dcfe49878d5e88831d25a37864b1d44352ad20bba596b8cdf37a092"
+    },
+    "7ba4ff78636e3f93d8e63640035cb896.data": {
+      "sha256": "87972827a5cf1cda61385a63535160146ce78d10e58f24f2cbcf566b0b9bced9"
+    },
+    "8f2d239ada4c4c943a6b4c2640cae025.wasm": {
+      "sha256": "54362a806739a791c40915795da62b81ba1b76015931d6b0d026fad05ba12720"
+    },
+    "d05601b25645f860937198e6af5188dd.loader.js": {
+      "sha256": "6c4af35bdf573f655e7ac062e743c8aba7f2e779d926687e9bb515636c9a10e6"
+    }
+  },
+  "streamingAssets": "aa0.0.2482",
+  "version": "16z93267680"
+}
