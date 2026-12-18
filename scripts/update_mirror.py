@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import sys
+import subprocess
 import tempfile
 import urllib.parse
 import urllib.request
@@ -136,6 +137,56 @@ def mirror_file(url, destination):
     return hashlib.sha256(data).hexdigest()
 
 
+def mirror_build_file(url, remote_name, destination):
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    data = fetch(url)
+    if not data:
+        raise RuntimeError("Downloaded an empty file: " + url)
+    if remote_name.endswith(".br"):
+        result = subprocess.run(
+            [
+                "node",
+                "-e",
+                "const fs=require('node:fs');const z=require('node:zlib');"
+                "process.stdout.write(z.brotliDecompressSync(fs.readFileSync(0)));",
+            ],
+            input=data,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+        if result.returncode:
+            raise RuntimeError(
+                "Could not decompress Brotli build file "
+                + remote_name
+                + ": "
+                + result.stderr.decode("utf-8", errors="replace")
+            )
+        data = result.stdout
+    destination.write_bytes(data)
+    return hashlib.sha256(data).hexdigest()
+
+
+def local_build_name(name):
+    for extension in (".framework.js.br", ".data.br", ".wasm.br"):
+        if name.endswith(extension):
+            return name[:-3]
+    return name
+
+
+def has_required_build_files(names):
+    groups = (
+        (".loader.js",),
+        (".framework.js.br", ".framework.js"),
+        (".data.br", ".data"),
+        (".wasm.br", ".wasm"),
+    )
+    return all(
+        any(name.endswith(suffix) for name in names for suffix in suffixes)
+        for suffixes in groups
+    )
+
+
 def mirror_directory(base_url, destination):
     visited = set()
     downloaded = set()
@@ -195,22 +246,35 @@ def main():
 
     build_names = basenames(
         official_sources,
-        (".loader.js", ".framework.js", ".data", ".wasm"),
+        (
+            ".loader.js",
+            ".framework.js.br",
+            ".data.br",
+            ".wasm.br",
+            ".framework.js",
+            ".data",
+            ".wasm",
+        ),
     )
     loader_names = basenames(official, (".loader.js",))
     if not loader_names:
         loader_names = basenames(official_sources, (".loader.js",))
-    if not all(
-        any(name.endswith(suffix) for name in build_names)
-        for suffix in (".loader.js", ".framework.js", ".data", ".wasm")
-    ):
+    if not has_required_build_files(build_names):
         try:
             build_listing = text_fetch(urllib.parse.urljoin(OFFICIAL_URL, "Build/"))
             documents.append(("Build listing", build_listing))
             official_sources += "\n" + build_listing
             build_names = basenames(
                 build_listing,
-                (".loader.js", ".framework.js", ".data", ".wasm"),
+                (
+                    ".loader.js",
+                    ".framework.js.br",
+                    ".data.br",
+                    ".wasm.br",
+                    ".framework.js",
+                    ".data",
+                    ".wasm",
+                ),
             )
             loader_names = basenames(build_listing, (".loader.js",))
         except Exception as error:
@@ -221,11 +285,7 @@ def main():
             "The official page and its linked scripts do not expose a Unity loader. "
             "Inspected scripts: " + ", ".join(inspected_scripts)
         )
-    required_suffixes = (".loader.js", ".framework.js", ".data", ".wasm")
-    if not all(
-        any(name.endswith(suffix) for name in build_names)
-        for suffix in required_suffixes
-    ):
+    if not has_required_build_files(build_names):
         for source_url, content in documents:
             references = re.findall(
                 r"""["']([^"'<>]{1,180}(?:\.loader\.js|\.framework\.js|\.data|\.wasm|StreamingAssets|/Build/)[^"'<>]{0,180})["']""",
@@ -251,10 +311,14 @@ def main():
         official_sources,
         flags=re.I,
     )
-    version = version_match.group(1) if version_match else ""
-    if not version:
+    product_version = version_match.group(1) if version_match else ""
+    if not product_version:
         version_match = re.search(r"/(?:aa|v)?(\d+(?:\.\d+)+)/", official_sources)
-        version = version_match.group(1) if version_match else "unknown"
+        product_version = version_match.group(1) if version_match else ""
+    build_version = product_version or (
+        "build-"
+        + hashlib.sha256("\n".join(sorted(build_names)).encode("utf-8")).hexdigest()[:12]
+    )
 
     streaming_match = re.search(
         r"""(?:streamingAssetsUrl|StreamingAssets)\s*[:=,]\s*["']([^"']*StreamingAssets[^"']*)["']""",
@@ -284,7 +348,8 @@ def main():
                 OFFICIAL_URL,
                 "Build/" + urllib.parse.quote(name),
             )
-            hashes[name] = mirror_file(url, temp_build / name)
+            local_name = local_build_name(name)
+            hashes[local_name] = mirror_build_file(url, name, temp_build / local_name)
 
         streaming_files = mirror_directory(streaming_url, temp_streaming)
         if not (temp_streaming / "settings.json").exists():
@@ -330,10 +395,11 @@ def main():
             raise RuntimeError("Unity loader download failed")
 
         old_build_names = {path.name for path in (SITE / "Build").glob("*") if path.is_file()}
+        local_build_names = {local_build_name(name) for name in build_names}
         index_path = SITE / "index.html"
         index = index_path.read_text(encoding="utf-8")
         for old_name in old_build_names:
-            for new_name in build_names:
+            for new_name in local_build_names:
                 if (
                     old_name.endswith(".loader.js")
                     and new_name.endswith(".loader.js")
@@ -349,21 +415,22 @@ def main():
 
         index = re.sub(
             r"""<meta\s+name=["']veck-build["'][^>]*>""",
-            '<meta name="veck-build" content="' + version + '">',
+            '<meta name="veck-build" content="' + build_version + '">',
             index,
             flags=re.I,
         )
         if not re.search(r"""<meta\s+name=["']veck-build["']""", index, flags=re.I):
             index = index.replace(
                 "<head>",
-                '<head>\n  <meta name="veck-build" content="' + version + '">',
+                '<head>\n  <meta name="veck-build" content="' + build_version + '">',
                 1,
             )
-        index = re.sub(
-            r"""(\bproductVersion:\s*["'])[^"']*(["'])""",
-            lambda match: match.group(1) + version + match.group(2),
-            index,
-        )
+        if product_version:
+            index = re.sub(
+                r"""(\bproductVersion:\s*["'])[^"']*(["'])""",
+                lambda match: match.group(1) + product_version + match.group(2),
+                index,
+            )
 
         old_streaming_dirs = {
             path.name
@@ -380,7 +447,7 @@ def main():
         index_path.write_text(index, encoding="utf-8")
 
         manifest = {
-            "version": version,
+            "version": build_version,
             "streamingAssets": streaming_segment,
             "build": {
                 name: {"sha256": digest}
@@ -393,7 +460,7 @@ def main():
         )
         print(
             "Updated mirror to official build "
-            + version
+            + build_version
             + " (" + ", ".join(sorted(build_names)) + ")"
         )
     finally:
