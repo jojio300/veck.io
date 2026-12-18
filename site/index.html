@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><script src="https://glaxyias.github.io/JS/nx-close-guard.js?v=20261208all1"></script>
+<head>
+  <meta name="veck-build" content="0.0.2482">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <script src="https://glaxyias.github.io/JS/nx-close-guard.js?v=20261208all1"></script>
 <script src="./nx-audio-watchdog.js"></script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -200,6 +205,44 @@
       window.addEventListener("load", sync);
       setInterval(sync, 700);
       sync();
+    })();
+
+    (function () {
+      "use strict";
+      var reloadGuard = "veck-mirror-reloaded";
+      var deployedBuild = document.querySelector('meta[name="veck-build"]').content;
+      var lastCheck = 0;
+
+      async function checkForUpdate(forceReload) {
+        var now = Date.now();
+        if (!forceReload && now - lastCheck < 240000) return;
+        lastCheck = now;
+        try {
+          var response = await fetch("manifest.json?ts=" + now, {
+            cache: "no-store",
+            headers: { "Cache-Control": "no-cache" }
+          });
+          if (!response.ok) return;
+          var manifest = await response.json();
+          if (manifest.version === deployedBuild) {
+            sessionStorage.removeItem(reloadGuard);
+            return;
+          }
+          if (manifest.version !== deployedBuild &&
+              sessionStorage.getItem(reloadGuard) !== manifest.version) {
+            sessionStorage.setItem(reloadGuard, manifest.version);
+            window.location.reload();
+          }
+        } catch (error) {
+          console.warn("Could not check for a newer Veck.io build.", error);
+        }
+      }
+
+      checkForUpdate(true);
+      setInterval(function () { checkForUpdate(false); }, 300000);
+      document.addEventListener("visibilitychange", function () {
+        if (!document.hidden) checkForUpdate(false);
+      });
     })();
   </script>
 </body>
