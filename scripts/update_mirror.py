@@ -146,34 +146,46 @@ def mirror_build_file(url, remote_name, destination):
     if not data:
         raise RuntimeError("Downloaded an empty file: " + url)
     if remote_name.endswith(".br"):
-        result = subprocess.run(
-            [
-                "node",
-                "-e",
-                "const fs=require('node:fs');const z=require('node:zlib');"
-                "process.stdout.write(z.brotliDecompressSync(fs.readFileSync(0)));",
-            ],
-            input=data,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            check=False,
+        content_type = (headers.get("Content-Type") or "").lower()
+        already_decoded = (
+            remote_name.endswith(".framework.js.br")
+            and ("javascript" in content_type or "ecmascript" in content_type)
+        ) or (
+            remote_name.endswith(".wasm.br")
+            and data.startswith(b"\x00asm")
+        ) or (
+            remote_name.endswith(".data.br")
+            and data.startswith(b"UnityWebData")
         )
-        if result.returncode:
-            raise RuntimeError(
-                "Could not decompress Brotli build file "
-                + remote_name
-                + " (HTTP "
-                + str(status)
-                + ", content-type "
-                + str(headers.get("Content-Type"))
-                + ", content-encoding "
-                + str(headers.get("Content-Encoding"))
-                + ", first bytes "
-                + data[:24].hex()
-                + "): "
-                + result.stderr.decode("utf-8", errors="replace")
+        if not already_decoded:
+            result = subprocess.run(
+                [
+                    "node",
+                    "-e",
+                    "const fs=require('node:fs');const z=require('node:zlib');"
+                    "process.stdout.write(z.brotliDecompressSync(fs.readFileSync(0)));",
+                ],
+                input=data,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                check=False,
             )
-        data = result.stdout
+            if result.returncode:
+                raise RuntimeError(
+                    "Could not decompress Brotli build file "
+                    + remote_name
+                    + " (HTTP "
+                    + str(status)
+                    + ", content-type "
+                    + str(headers.get("Content-Type"))
+                    + ", content-encoding "
+                    + str(headers.get("Content-Encoding"))
+                    + ", first bytes "
+                    + data[:24].hex()
+                    + "): "
+                    + result.stderr.decode("utf-8", errors="replace")
+                )
+            data = result.stdout
     destination.write_bytes(data)
     return hashlib.sha256(data).hexdigest()
 
