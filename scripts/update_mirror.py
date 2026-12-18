@@ -40,11 +40,9 @@ def safe_join(base_url, href):
 
 def basenames(page, suffixes):
     names = set()
-    for match in re.findall(r"""["']([^"'<>?#]+)["']""", page):
-        path = urllib.parse.urlsplit(match).path
-        name = path.rsplit("/", 1)[-1]
-        if any(name.endswith(suffix) for suffix in suffixes):
-            names.add(name)
+    for suffix in suffixes:
+        pattern = r"([A-Za-z0-9_-]+" + re.escape(suffix) + r")(?![A-Za-z0-9.-])"
+        names.update(re.findall(pattern, page))
     return names
 
 
