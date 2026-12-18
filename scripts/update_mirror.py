@@ -19,15 +19,20 @@ SITE = ROOT / "site"
 
 
 def fetch(url):
+    return fetch_response(url)[0]
+
+
+def fetch_response(url):
     request = urllib.request.Request(
         url,
         headers={
             "User-Agent": "VeckMirrorUpdater/1.0",
             "Cache-Control": "no-cache",
+            "Accept-Encoding": "identity",
         },
     )
     with urllib.request.urlopen(request, timeout=30) as response:
-        return response.read()
+        return response.read(), response.status, response.headers
 
 
 def text_fetch(url):
@@ -137,7 +142,7 @@ def mirror_file(url, destination):
 
 def mirror_build_file(url, remote_name, destination):
     destination.parent.mkdir(parents=True, exist_ok=True)
-    data = fetch(url)
+    data, status, headers = fetch_response(url)
     if not data:
         raise RuntimeError("Downloaded an empty file: " + url)
     if remote_name.endswith(".br"):
@@ -157,7 +162,15 @@ def mirror_build_file(url, remote_name, destination):
             raise RuntimeError(
                 "Could not decompress Brotli build file "
                 + remote_name
-                + ": "
+                + " (HTTP "
+                + str(status)
+                + ", content-type "
+                + str(headers.get("Content-Type"))
+                + ", content-encoding "
+                + str(headers.get("Content-Encoding"))
+                + ", first bytes "
+                + data[:24].hex()
+                + "): "
                 + result.stderr.decode("utf-8", errors="replace")
             )
         data = result.stdout
