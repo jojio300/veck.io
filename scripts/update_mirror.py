@@ -374,7 +374,7 @@ def main():
             local_name = local_build_name(name)
             hashes[local_name] = mirror_build_file(url, name, temp_build / local_name)
 
-        streaming_files = mirror_directory(streaming_url, temp_streaming)
+        mirror_directory(streaming_url, temp_streaming)
         if not (temp_streaming / "settings.json").exists():
             try:
                 mirror_file(
@@ -414,6 +414,7 @@ def main():
                 except Exception:
                     pass
 
+        has_streaming_assets = any(path.is_file() for path in temp_streaming.rglob("*"))
         if not temp_build.joinpath(next(name for name in build_names if name.endswith(".loader.js"))).exists():
             raise RuntimeError("Unity loader download failed")
 
@@ -455,18 +456,29 @@ def main():
                 index,
             )
 
-        old_streaming_dirs = {
-            path.name
-            for path in (SITE / "StreamingAssets").glob("**")
-            if path.is_dir() and re.match(r"^aa\d", path.name)
-        }
         streaming_segment = urllib.parse.urlsplit(streaming_url).path.strip("/").split("/")[-1]
-        for old_dir in old_streaming_dirs:
-            if old_dir != streaming_segment:
-                index = index.replace(old_dir, streaming_segment)
+        if has_streaming_assets:
+            old_streaming_dirs = {
+                path.name
+                for path in (SITE / "StreamingAssets").glob("**")
+                if path.is_dir() and re.match(r"^aa\d", path.name)
+            }
+            for old_dir in old_streaming_dirs:
+                if old_dir != streaming_segment:
+                    index = index.replace(old_dir, streaming_segment)
+        else:
+            existing_streaming_dirs = sorted(
+                path.name
+                for path in (SITE / "StreamingAssets").glob("**")
+                if path.is_dir() and re.match(r"^aa\d", path.name)
+            )
+            if existing_streaming_dirs:
+                streaming_segment = existing_streaming_dirs[0]
+            print("No streaming assets were available; keeping the checked-in assets.")
 
         replace_directory(SITE / "Build", temp_build)
-        replace_directory(SITE / "StreamingAssets", temp_streaming)
+        if has_streaming_assets:
+            replace_directory(SITE / "StreamingAssets", temp_streaming)
         index_path.write_text(index, encoding="utf-8")
 
         manifest = {
