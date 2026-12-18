@@ -12,6 +12,7 @@ import urllib.request
 from pathlib import Path
 
 OFFICIAL_URL = "https://veck.io/"
+ASSET_HOSTS = {"veck.io", "www.veck.io", "files.veck.io"}
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
 
@@ -44,6 +45,46 @@ def basenames(page, suffixes):
         if any(name.endswith(suffix) for suffix in suffixes):
             names.add(name)
     return names
+
+
+def linked_scripts(page, page_url):
+    urls = set()
+    for source in re.findall(
+        r"""<script\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']""",
+        page,
+        flags=re.I,
+    ):
+        url = urllib.parse.urljoin(page_url, html.unescape(source))
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.scheme not in ("http", "https") or parsed.hostname not in ASSET_HOSTS:
+            continue
+        if parsed.path.lower().endswith(".js"):
+            urls.add(url)
+    return urls
+
+
+def discover_documents(official):
+    documents = [("official page", official)]
+    pending = linked_scripts(official, OFFICIAL_URL)
+    checked = set()
+
+    while pending and len(checked) < 20:
+        url = pending.pop()
+        if url in checked:
+            continue
+        checked.add(url)
+        try:
+            script = text_fetch(url)
+        except Exception as error:
+            print("Could not inspect official script " + url + ": " + str(error))
+            continue
+        if len(script) > 8_000_000:
+            print("Skipping large official script " + url)
+            continue
+        documents.append((url, script))
+        pending.update(linked_scripts(script, url) - checked)
+
+    return documents, sorted(checked)
 
 
 def mirror_file(url, destination):
@@ -108,34 +149,61 @@ def replace_one(text, pattern, replacement, label):
 
 def main():
     official = text_fetch(OFFICIAL_URL)
+    documents, inspected_scripts = discover_documents(official)
+    official_sources = "\n".join(content for _, content in documents)
 
     build_names = basenames(
-        official,
+        official_sources,
         (".loader.js", ".framework.js", ".data", ".wasm"),
     )
     loader_names = basenames(official, (".loader.js",))
     if not loader_names:
-        raise RuntimeError("The official page does not expose a Unity loader")
+        loader_names = basenames(official_sources, (".loader.js",))
+    if not all(
+        any(name.endswith(suffix) for name in build_names)
+        for suffix in (".loader.js", ".framework.js", ".data", ".wasm")
+    ):
+        try:
+            build_listing = text_fetch(urllib.parse.urljoin(OFFICIAL_URL, "Build/"))
+            documents.append(("Build listing", build_listing))
+            official_sources += "\n" + build_listing
+            build_names = basenames(
+                build_listing,
+                (".loader.js", ".framework.js", ".data", ".wasm"),
+            )
+            loader_names = basenames(build_listing, (".loader.js",))
+        except Exception as error:
+            print("Could not inspect the official Build directory: " + str(error))
+
+    if not loader_names:
+        raise RuntimeError(
+            "The official page and its linked scripts do not expose a Unity loader. "
+            "Inspected scripts: " + ", ".join(inspected_scripts)
+        )
     required_suffixes = (".loader.js", ".framework.js", ".data", ".wasm")
     if not all(
         any(name.endswith(suffix) for name in build_names)
         for suffix in required_suffixes
     ):
-        raise RuntimeError("The official page is missing one or more Unity build files")
+        raise RuntimeError(
+            "The official page does not expose all required Unity build files. "
+            "Found: " + ", ".join(sorted(build_names)) + ". "
+            "Inspected scripts: " + ", ".join(inspected_scripts)
+        )
 
     version_match = re.search(
         r"""(?:productVersion|version)\s*[:=]\s*["']([^"']+)["']""",
-        official,
+        official_sources,
         flags=re.I,
     )
     version = version_match.group(1) if version_match else ""
     if not version:
-        version_match = re.search(r"/(?:aa|v)?(\d+(?:\.\d+)+)/", official)
+        version_match = re.search(r"/(?:aa|v)?(\d+(?:\.\d+)+)/", official_sources)
         version = version_match.group(1) if version_match else "unknown"
 
     streaming_match = re.search(
         r"""(?:streamingAssetsUrl|StreamingAssets)\s*[:=,]\s*["']([^"']*StreamingAssets[^"']*)["']""",
-        official,
+        official_sources,
         flags=re.I,
     )
     if streaming_match:
