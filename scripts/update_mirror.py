@@ -112,6 +112,15 @@ def load_unity_loaders(documents):
         except Exception as error:
             print("Could not inspect Unity loader " + url + ": " + str(error))
             continue
+        assets = basenames(script, (".loader.js", ".framework.js", ".data", ".wasm"))
+        print(
+            "Inspected Unity loader "
+            + url
+            + " ("
+            + str(len(script))
+            + " chars): "
+            + ", ".join(sorted(assets))
+        )
         if ".framework.js" in script or ".wasm" in script or ".data" in script:
             documents.append((url, script))
             loaded.add(url)
@@ -217,6 +226,19 @@ def main():
         any(name.endswith(suffix) for name in build_names)
         for suffix in required_suffixes
     ):
+        for source_url, content in documents:
+            references = re.findall(
+                r"""["']([^"'<>]{1,180}(?:\.loader\.js|\.framework\.js|\.data|\.wasm|StreamingAssets|/Build/)[^"'<>]{0,180})["']""",
+                content,
+                flags=re.I,
+            )
+            if references:
+                print(
+                    "Unity references in "
+                    + source_url
+                    + ": "
+                    + " | ".join(references[:20])
+                )
         raise RuntimeError(
             "The official page does not expose all required Unity build files. "
             "Found: " + ", ".join(sorted(build_names)) + ". "
