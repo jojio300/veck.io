@@ -87,6 +87,37 @@ def discover_documents(official):
     return documents, sorted(checked)
 
 
+def load_unity_loaders(documents):
+    loader_names = set()
+    referenced_urls = []
+    for source_url, content in documents:
+        for value in re.findall(r"""["']([^"'<>?#]+\.loader\.js(?:\?[^"']*)?)["']""", content):
+            url = urllib.parse.urljoin(source_url, html.unescape(value))
+            parsed = urllib.parse.urlsplit(url)
+            if parsed.hostname in ASSET_HOSTS:
+                referenced_urls.append(url)
+                loader_names.add(urllib.parse.unquote(parsed.path.rsplit("/", 1)[-1]))
+
+    candidates = list(dict.fromkeys(referenced_urls))
+    for name in sorted(loader_names):
+        candidates.append(urllib.parse.urljoin(
+            OFFICIAL_URL,
+            "Build/" + urllib.parse.quote(name),
+        ))
+
+    loaded = set()
+    for url in dict.fromkeys(candidates):
+        try:
+            script = text_fetch(url)
+        except Exception as error:
+            print("Could not inspect Unity loader " + url + ": " + str(error))
+            continue
+        if ".framework.js" in script or ".wasm" in script or ".data" in script:
+            documents.append((url, script))
+            loaded.add(url)
+    return documents, sorted(loaded)
+
+
 def mirror_file(url, destination):
     destination.parent.mkdir(parents=True, exist_ok=True)
     data = fetch(url)
@@ -150,6 +181,7 @@ def replace_one(text, pattern, replacement, label):
 def main():
     official = text_fetch(OFFICIAL_URL)
     documents, inspected_scripts = discover_documents(official)
+    documents, inspected_loaders = load_unity_loaders(documents)
     official_sources = "\n".join(content for _, content in documents)
 
     build_names = basenames(
@@ -189,6 +221,7 @@ def main():
             "The official page does not expose all required Unity build files. "
             "Found: " + ", ".join(sorted(build_names)) + ". "
             "Inspected scripts: " + ", ".join(inspected_scripts)
+            + ". Inspected loaders: " + ", ".join(inspected_loaders)
         )
 
     version_match = re.search(
