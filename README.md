@@ -7,7 +7,7 @@ A self-hosted copy of the official **Veck.io** Unity WebGL build, version `0.0.2
 - Streaming assets: https://veck.io/StreamingAssets/aa0.0.2482/
 - Cosmetic and map bundles continue to load from the official `files.veck.io` CDN.
 
-The deployment workflow checks the official game every six hours. It downloads the exact official build and streaming assets, verifies the downloaded files are non-empty, updates the Unity configuration, and publishes the mirror to GitHub Pages. A manifest is used to prompt already-open clients to reload when a new build is deployed. The ad SDK is replaced by a small no-ad compatibility shim; the game build itself is unchanged.
+The deployment workflow checks the official game every six hours and whenever it runs. It downloads the official build and streaming assets, updates the Unity configuration, and publishes to GitHub Pages. If the official site is unavailable or changes format, deployment falls back to the checked-in site rather than failing. GitHub Pages is enabled/configured by the workflow when possible. A manifest prompts already-open clients to reload when a new build is deployed. The ad SDK is replaced by a small no-ad compatibility shim; the game build itself is unchanged.
 
 Veck.io and its assets are the property of Legion Platforms.
 

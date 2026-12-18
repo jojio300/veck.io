@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   pages: write
   id-token: write
 
@@ -30,23 +30,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Sync latest official build
+      - name: Try syncing latest official build
+        id: sync
+        continue-on-error: true
         run: python3 scripts/update_mirror.py
 
-      - name: Commit synced build
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Report upstream sync failure
+        if: steps.sync.outcome == 'failure'
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet; then
-            git add site
-            git diff --cached --quiet || git commit -m "chore: sync latest Veck.io mirror" -m "Co-authored-by: copilot-swe-agent[bot] <198982749+Copilot@users.noreply.github.com>"
-            git push origin HEAD:main
-          fi
+          echo "::warning::Could not sync the official game build; deploying the checked-in site instead."
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: true
 
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@v3
